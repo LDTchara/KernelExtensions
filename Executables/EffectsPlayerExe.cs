@@ -107,6 +107,10 @@ namespace KernelExtensions.Executables
                 // 预览用独立比例，不依赖参考图的像素测量；默认仍为 1×。
                 UnitScale = 5f,
                 Mode = TileStateEffectMode.Running,
+                // 预览直接走 CustomColor：前景动态彩虹，背景纯黑。
+                BackgroundColor = Color.Black,
+                BackgroundColorSpec = "Black",
+                ForegroundColorSpec = "LDTchara",
             };
         }
 
@@ -191,7 +195,7 @@ namespace KernelExtensions.Executables
             _effects.Add(new EffectEntry
             {
                 Name = "TileState",
-                Note = "tiled square states (idle/running, independent tiles)",
+                Note = "tiled square states (idle/running; CC: Black + LDTchara)",
                 Duration = 0f,
                 Update = dt => _tileState.Update(dt),
                 Draw2D = (sb, b, t) => _tileState.Draw(sb, b)
