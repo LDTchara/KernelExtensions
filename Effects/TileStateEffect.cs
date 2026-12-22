@@ -1,4 +1,5 @@
 using Hacknet;
+using KernelExtensions.Managers;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -30,6 +31,12 @@ namespace KernelExtensions.Effects
     ///   <item>B、C 都不显示（仅背景色）。</item>
     /// </list>
     /// 空闲时所有单元恒为状态 1；运行时每个单元按概率独立刷新状态。
+    /// </para>
+    ///
+    /// <para>
+    /// 颜色可以传静态 <see cref="Color"/>（<see cref="BackgroundColor"/>/<see cref="ForegroundColor"/>），
+    /// 也可以传 CustomColor 字符串（<see cref="BackgroundColorSpec"/>/<see cref="ForegroundColorSpec"/>）。
+    /// 字符串优先；静态色解析一次，动态色（LDTchara / RGB / Gradient / 动态预设）每次 Draw 重算。
     /// </para>
     ///
     /// <para>
@@ -65,11 +72,67 @@ namespace KernelExtensions.Effects
 
         private TileStateEffectMode _mode = TileStateEffectMode.Idle;
 
-        /// <summary>背景色 / A 与状态 1 中 C 露出的颜色。默认暗红，仅作默认值，作者可配。</summary>
+        /// <summary>
+        /// 背景色 / A 与状态 1 中 C 露出的颜色，作为静态颜色或 <see cref="BackgroundColorSpec"/> 的回退值。
+        /// 默认暗红，仅作默认值，作者可配。
+        /// </summary>
         public Color BackgroundColor { get; set; } = new Color(49, 5, 5);
 
-        /// <summary>前景色 / B、状态 2 中 C 的颜色。默认亮红，仅作默认值，作者可配。</summary>
+        /// <summary>
+        /// 前景色 / B、状态 2 中 C 的颜色，作为静态颜色或 <see cref="ForegroundColorSpec"/> 的回退值。
+        /// 默认亮红，仅作默认值，作者可配。
+        /// </summary>
         public Color ForegroundColor { get; set; } = new Color(251, 5, 5);
+
+        /// <summary>
+        /// CustomColor 背景色字符串；非空时优先于 <see cref="BackgroundColor"/>。
+        /// 支持预设、hex/RGB/命名色、LDTchara/RGB、Gradient；动态色每次 Draw 重算。
+        /// </summary>
+        public string BackgroundColorSpec { get; set; }
+
+        /// <summary>
+        /// CustomColor 前景色字符串；非空时优先于 <see cref="ForegroundColor"/>。
+        /// 支持预设、hex/RGB/命名色、LDTchara/RGB、Gradient；动态色每次 Draw 重算。
+        /// </summary>
+        public string ForegroundColorSpec { get; set; }
+
+        /// <summary>每个颜色槽独立缓存：避免每帧重复解析，同时保证动态色每帧按时间重算。</summary>
+        private sealed class ColorSpecCache
+        {
+            private string _spec;
+            private Color _fallback;
+            private CustomColorManager.DynColorConfig _dynamic;
+            private Color _static;
+
+            public Color Resolve(string spec, Color fallback)
+            {
+                if (string.IsNullOrWhiteSpace(spec))
+                {
+                    _spec = null;
+                    _dynamic = null;
+                    _fallback = fallback;
+                    _static = fallback;
+                    return fallback;
+                }
+
+                if (!string.Equals(_spec, spec, StringComparison.Ordinal) || !_fallback.Equals(fallback))
+                {
+                    _spec = spec;
+                    _fallback = fallback;
+                    _dynamic = CustomColorManager.ParseColorString(spec);
+                    _static = _dynamic == null
+                        ? CustomColorManager.GetDynamicColor(spec, fallback)
+                        : fallback;
+                }
+
+                return _dynamic != null
+                    ? CustomColorManager.CalcColor(_dynamic, OS.currentElapsedTime)
+                    : _static;
+            }
+        }
+
+        private readonly ColorSpecCache _backgroundCache = new();
+        private readonly ColorSpecCache _foregroundCache = new();
 
         /// <summary>最小单位放大比例。1 = 10×10px；例如 2 = 20×20px。非正数/非有限值按 1 处理。</summary>
         public float UnitScale { get; set; } = 1f;
@@ -192,9 +255,12 @@ namespace KernelExtensions.Effects
             int bOffset = (tileSize - bSize) / 2;
             int cOffset = (tileSize - cSize) / 2;
 
+            Color background = _backgroundCache.Resolve(BackgroundColorSpec, BackgroundColor);
+            Color foreground = _foregroundCache.Resolve(ForegroundColorSpec, ForegroundColor);
+
             // A 始终是背景色；因为平铺覆盖整个目标矩形，先整体铺一次背景等价于逐 A 绘制，
             // 且不会因半透明背景在重叠处叠加。
-            spriteBatch.Draw(Utils.white, dest, BackgroundColor);
+            spriteBatch.Draw(Utils.white, dest, background);
 
             int index = 0;
             for (int row = 0; row < rows; row++)
@@ -211,7 +277,7 @@ namespace KernelExtensions.Effects
                     if (state == 2)
                     {
                         // B、C 都是前景色；直接画完整 B 即可，避免半透明前景在 C 处叠加两次。
-                        DrawClipped(spriteBatch, b, ForegroundColor, dest);
+                        DrawClipped(spriteBatch, b, foreground, dest);
                     }
                     else
                     {
@@ -219,7 +285,7 @@ namespace KernelExtensions.Effects
                         // 这等价于按 A → B → C 叠放，但不会在半透明前景/背景时把重叠处叠两次。
                         if (cSize <= 0)
                         {
-                            DrawClipped(spriteBatch, b, ForegroundColor, dest);
+                            DrawClipped(spriteBatch, b, foreground, dest);
                             continue;
                         }
 
@@ -232,16 +298,16 @@ namespace KernelExtensions.Effects
 
                         DrawClipped(spriteBatch,
                             new Rectangle(b.X, b.Y, b.Width, Math.Max(0, cY - b.Y)),
-                            ForegroundColor, dest);
+                            foreground, dest);
                         DrawClipped(spriteBatch,
                             new Rectangle(b.X, cBottom, b.Width, Math.Max(0, bBottom - cBottom)),
-                            ForegroundColor, dest);
+                            foreground, dest);
                         DrawClipped(spriteBatch,
                             new Rectangle(b.X, cY, Math.Max(0, cX - b.X), Math.Max(0, cBottom - cY)),
-                            ForegroundColor, dest);
+                            foreground, dest);
                         DrawClipped(spriteBatch,
                             new Rectangle(cRight, cY, Math.Max(0, bRight - cRight), Math.Max(0, cBottom - cY)),
-                            ForegroundColor, dest);
+                            foreground, dest);
                     }
                 }
             }
