@@ -352,32 +352,36 @@ namespace KernelExtensions.Executables
                 TextItem.doFontLabel(new Vector2(info.X + 6, info.Y + 2), cur.Note,
                     GuiData.smallfont, Color.White * 0.75f);
 
-            // 第二行：负荷 + 各效果的关键参数
-            string load = "load " + (LoadRamp() * 100f).ToString("000") + "%";
-            if (cur.Draw2D != null && cur.Name == "FlowField")
-                load += $"  粒子 {_flowField.EffectiveCount(bg.Height)} 个"
+            // 第二行：只有 FlowField 有"负荷"；其它效果只显示自身关键参数
+            string detail = "";
+            if (cur.Name == "FlowField")
+            {
+                detail = "load " + (LoadRamp() * 100f).ToString("000") + "%"
+                     + $"   粒子 {_flowField.EffectiveCount(bg.Height)} 个"
                      + $"   速度 {_flowField.SpeedPxPerSecond(bg.Height):0} px/s"
                      + $"   拖尾 {_flowField.TrailPixels:0}px ×{_flowField.LoadTrailGain:0.0}"
                      + $"   档位 {_flowField.SpeedTiers}"
                      + $"   最慢/最快 x{_flowField.MinSpeedFactor:0.00}~x{_flowField.MaxSpeedFactor:0.00}";
+            }
             // 立方体序列：报"看起来在看什么"。
             // 一圈秒数 = 360 / 目标角速度，是判断快慢最直接的量；
             // 每帧推进量（秒）用来核对帧率无关性——它应约等于 1/fps × 目标速率/原生速率，
             // 且 fps 越高这个数越小，而**总速率不变**。
             if (cur.Name.StartsWith("Poly-"))
             {
-                load += $"   层数 {_trailLayers}"
-                     + (_trailLayers > 1 ? "（多层尾迹 + spindown 收缩）" : "（单立体）");
+                detail += $"   层数 {_trailLayers}"
+                       + (_trailLayers > 1 ? "（多层尾迹 + spindown 收缩）" : "（单立体）");
             }
             if (cur.Name == "TileState")
             {
-                load += $"   比例 {_tileState.UnitScale:0.0}x"
-                     + $"   P1/P2/P3 {_tileState.State1Probability:0.00}/{_tileState.State2Probability:0.00}/{_tileState.State3Probability:0.00}"
-                     + $"   间隔 {_tileState.StateChangeInterval:0.00}s"
-                     + $"   模式 {_tileState.Mode}";
+                detail += $"   比例 {_tileState.UnitScale:0.0}x"
+                       + $"   P1/P2/P3 {_tileState.State1Probability:0.00}/{_tileState.State2Probability:0.00}/{_tileState.State3Probability:0.00}"
+                       + $"   间隔 {_tileState.StateChangeInterval:0.00}s"
+                       + $"   模式 {_tileState.Mode}";
             }
-            TextItem.doFontLabel(new Vector2(info.X + 6, info.Y + 16), load,
-                GuiData.smallfont, Color.White * 0.7f);
+            if (!string.IsNullOrEmpty(detail))
+                TextItem.doFontLabel(new Vector2(info.X + 6, info.Y + 16), detail,
+                    GuiData.smallfont, Color.White * 0.7f);
 
             // 多层尾迹开关（只影响 Poly-* 预览）：1 → 5 → 20 循环
             if (cur.Name.StartsWith("Poly-"))
@@ -392,6 +396,17 @@ namespace KernelExtensions.Executables
             }
             if (cur.Name == "TileState")
             {
+                if (Button.doButton(9008 + PID, info.Right - 176, info.Y + 1, 36, 14,
+                        "-", os.highlightColor))
+                {
+                    _tileState.UnitScale = Math.Max(1f, _tileState.UnitScale - 0.5f);
+                }
+                if (Button.doButton(9009 + PID, info.Right - 136, info.Y + 1, 36, 14,
+                        "+", os.highlightColor))
+                {
+                    _tileState.UnitScale = Math.Min(20f, _tileState.UnitScale + 0.5f);
+                }
+
                 string modeLabel = "Mode: " + _tileState.Mode;
                 if (Button.doButton(9007 + PID, info.Right - 92, info.Y + 1, 88, 14,
                         modeLabel, os.highlightColor))
