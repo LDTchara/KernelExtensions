@@ -3,6 +3,7 @@ using Hacknet.Effects;
 using Hacknet.Gui;
 using HarmonyLib;
 using KernelExtensions.Configs;
+using KernelExtensions.Effects;
 using KernelExtensions.Utilities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -71,6 +72,7 @@ namespace KernelExtensions.Executables
 
         // ---- 新建的自绘效果 ----
         private FlowFieldEffect _flowField;
+        private TileStateEffect _tileState;
         /// <summary>上一帧内容区高度。Update 在 Draw 之前跑，所以流场折算用的是上一帧的尺寸。</summary>
         private int _lastContentH;
 
@@ -100,6 +102,12 @@ namespace KernelExtensions.Executables
             _flowField = new FlowFieldEffect();
             // 保持原先"高度 55 → 218px/s、555 → 450px/s"的曲线，改用系数式表达
             _flowField.SpeedCoefficient = 450f / (float)Math.Pow(555f, _flowField.SpeedExponent);
+            _tileState = new TileStateEffect
+            {
+                // 预览用独立比例，不依赖参考图的像素测量；默认仍为 1×。
+                UnitScale = 5f,
+                Mode = TileStateEffectMode.Running,
+            };
         }
 
         private void LoadEffects()
@@ -178,6 +186,15 @@ namespace KernelExtensions.Executables
                 Duration = 0f,   // 0 = 不限时（它是无缝循环的）
                 Update = dt => _flowField.Update(dt, LoadRamp(), _lastContentH),
                 Draw2D = (sb, b, t) => _flowField.Draw(sb, b, GetRainbowColor(), LoadRamp())
+            });
+
+            _effects.Add(new EffectEntry
+            {
+                Name = "TileState",
+                Note = "tiled square states (idle/running, independent tiles)",
+                Duration = 0f,
+                Update = dt => _tileState.Update(dt),
+                Draw2D = (sb, b, t) => _tileState.Draw(sb, b)
             });
 
             // ============ 5 个柏拉图立体（3D，走离屏）============
@@ -276,6 +293,7 @@ namespace KernelExtensions.Executables
             // 换条目时重置一次性状态，否则上一个效果的残留会让观感串味
             _polySeq.Reset();
             _flowField.Reset();
+            _tileState.Reset();
             _timer = 0f;
             _currentIndex = index;
             _statusText = StatusFor(index);
@@ -347,6 +365,12 @@ namespace KernelExtensions.Executables
                 load += $"   层数 {_trailLayers}"
                      + (_trailLayers > 1 ? "（多层尾迹 + spindown 收缩）" : "（单立体）");
             }
+            if (cur.Name == "TileState")
+            {
+                load += $"   比例 {_tileState.UnitScale:0.0}x"
+                     + $"   P1/P2/P3 {_tileState.State1Probability:0.00}/{_tileState.State2Probability:0.00}/{_tileState.State3Probability:0.00}"
+                     + $"   模式 {_tileState.Mode}";
+            }
             TextItem.doFontLabel(new Vector2(info.X + 6, info.Y + 16), load,
                 GuiData.smallfont, Color.White * 0.7f);
 
@@ -359,6 +383,17 @@ namespace KernelExtensions.Executables
                 {
                     _trailLayers = _trailLayers == 1 ? 5 : (_trailLayers == 5 ? 20 : 1);
                     _polySeq.TrailLayers = _trailLayers;
+                }
+            }
+            if (cur.Name == "TileState")
+            {
+                string modeLabel = "Mode: " + _tileState.Mode;
+                if (Button.doButton(9007 + PID, info.Right - 92, info.Y + 1, 88, 14,
+                        modeLabel, os.highlightColor))
+                {
+                    _tileState.Mode = _tileState.Mode == TileStateEffectMode.Running
+                        ? TileStateEffectMode.Idle
+                        : TileStateEffectMode.Running;
                 }
             }
 
