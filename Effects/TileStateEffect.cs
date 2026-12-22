@@ -34,7 +34,7 @@ namespace KernelExtensions.Effects
     ///
     /// <para>
     /// 平铺从目标矩形左上角开始，边缘的半个单元会被裁剪到目标矩形内。
-    /// 每个单元各自持有一个 xorshift RNG 和独立切换计时器，不是全屏共用一个随机状态。
+    /// 每个单元各自持有一个 xorshift RNG；所有单元按统一的 <see cref="StateChangeInterval"/> 同时重新掷状态。
     /// </para>
     /// </summary>
     public sealed class TileStateEffect
@@ -51,18 +51,17 @@ namespace KernelExtensions.Effects
         {
             /// <summary>1 / 2 / 3。</summary>
             public byte State;
-            /// <summary>距离下一次切换的秒数。</summary>
-            public float Timer;
             /// <summary>本单元独立的 xorshift RNG 状态。</summary>
             public uint RngState;
         }
 
-        /// <summary>只用于给各单元播种；各单元后续的状态/计时全部用自己的 RngState。</summary>
+        /// <summary>只用于给各单元播种；各单元后续的状态全部用自己的 RngState。</summary>
         private readonly Random _seedRng = new();
 
         private Tile[] _tiles = Array.Empty<Tile>();
         private int _columns;
         private int _rows;
+        private float _changeTimer;
 
         private TileStateEffectMode _mode = TileStateEffectMode.Idle;
 
@@ -85,8 +84,9 @@ namespace KernelExtensions.Effects
         public float State3Probability { get; set; } = 0.25f;
 
         /// <summary>
-        /// 每个单元两次状态切换之间的基础间隔（秒）。
-        /// 0 或负值 = 每次 Update 都重掷状态；默认 0.5 秒。
+        /// 运行态每隔多少秒让所有最小单位同时重新掷一次状态。
+        /// 0 或负值 = 每次 Update 都重掷；默认 0.5 秒。
+        /// 重新掷时每个单元仍用各自 RNG 独立选择，因此单个单元可能连续两次保持同一状态。
         /// </summary>
         public float StateChangeInterval { get; set; } = 0.5f;
 
@@ -98,8 +98,16 @@ namespace KernelExtensions.Effects
             {
                 if (_mode == value) return;
                 _mode = value;
-                if (_mode == TileStateEffectMode.Idle) ForceIdle();
-                else RandomizeAll();
+                if (_mode == TileStateEffectMode.Idle)
+                {
+                    ForceIdle();
+                    _changeTimer = 0f;
+                }
+                else
+                {
+                    RandomizeAll();
+                    _changeTimer = GetInterval();
+                }
             }
         }
 
@@ -118,14 +126,22 @@ namespace KernelExtensions.Effects
         {
             for (int i = 0; i < _tiles.Length; i++)
                 InitializeTile(ref _tiles[i]);
+            _changeTimer = _mode == TileStateEffectMode.Running ? GetInterval() : 0f;
         }
 
         /// <summary>运行态按当前概率重新随机化所有已存在单元；空闲态恢复为状态 1。</summary>
         public void Randomize()
         {
             if (_tiles.Length == 0) return;
-            if (_mode == TileStateEffectMode.Running) RandomizeAll();
-            else ForceIdle();
+            if (_mode == TileStateEffectMode.Running)
+            {
+                RandomizeAll();
+                _changeTimer = GetInterval();
+            }
+            else
+            {
+                ForceIdle();
+            }
         }
 
         /// <summary>按当前模式推进状态切换；空闲态不做任何事，暂停时传 dt=0 即可冻结。</summary>
@@ -134,24 +150,19 @@ namespace KernelExtensions.Effects
             if (_mode != TileStateEffectMode.Running || _tiles.Length == 0 || !(dt > 0f)) return;
 
             float interval = GetInterval();
-            for (int i = 0; i < _tiles.Length; i++)
+            if (interval <= 0f)
             {
-                ref Tile tile = ref _tiles[i];
+                RandomizeAll();
+                _changeTimer = 0f;
+                return;
+            }
 
-                if (interval <= 0f)
-                {
-                    tile.State = PickRandomState(ref tile.RngState);
-                    tile.Timer = 0f;
-                    continue;
-                }
-
-                if (tile.Timer > interval) tile.Timer = interval;
-                tile.Timer -= dt;
-                if (tile.Timer <= 0f)
-                {
-                    tile.State = PickRandomState(ref tile.RngState);
-                    tile.Timer = interval;
-                }
+            if (_changeTimer > interval) _changeTimer = interval;
+            _changeTimer -= dt;
+            if (_changeTimer <= 0f)
+            {
+                RandomizeAll();
+                _changeTimer = interval;
             }
         }
 
@@ -253,39 +264,32 @@ namespace KernelExtensions.Effects
             _tiles = new Tile[columns * rows];
             for (int i = 0; i < _tiles.Length; i++)
                 InitializeTile(ref _tiles[i]);
+            if (_mode == TileStateEffectMode.Running)
+                _changeTimer = GetInterval();
         }
 
         private void InitializeTile(ref Tile tile)
         {
             tile.RngState = NextSeed();
             tile.State = 1;
-            tile.Timer = 0f;
 
             if (_mode != TileStateEffectMode.Running) return;
 
             tile.State = PickRandomState(ref tile.RngState);
-            float interval = GetInterval();
-            tile.Timer = interval > 0f ? NextFloat(ref tile.RngState) * interval : 0f;
         }
 
         private void ForceIdle()
         {
             for (int i = 0; i < _tiles.Length; i++)
-            {
                 _tiles[i].State = 1;
-                _tiles[i].Timer = 0f;
-            }
         }
 
         private void RandomizeAll()
         {
-            float interval = GetInterval();
             for (int i = 0; i < _tiles.Length; i++)
             {
                 ref Tile tile = ref _tiles[i];
                 tile.State = PickRandomState(ref tile.RngState);
-                // 初始计时错开，避免所有单元同一帧一起跳变。
-                tile.Timer = interval > 0f ? NextFloat(ref tile.RngState) * interval : 0f;
             }
         }
 

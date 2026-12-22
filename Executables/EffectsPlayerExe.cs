@@ -369,6 +369,7 @@ namespace KernelExtensions.Executables
             {
                 load += $"   比例 {_tileState.UnitScale:0.0}x"
                      + $"   P1/P2/P3 {_tileState.State1Probability:0.00}/{_tileState.State2Probability:0.00}/{_tileState.State3Probability:0.00}"
+                     + $"   间隔 {_tileState.StateChangeInterval:0.00}s"
                      + $"   模式 {_tileState.Mode}";
             }
             TextItem.doFontLabel(new Vector2(info.X + 6, info.Y + 16), load,
