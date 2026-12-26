@@ -3,7 +3,6 @@ using Pathfinder.Replacements;
 using Pathfinder.Util.XML;
 using System.Text;
 using System.Xml.Linq;
-using System.Xml;
 
 namespace KernelExtensions.Utilities
 {
@@ -85,7 +84,7 @@ namespace KernelExtensions.Utilities
             // （通常在 OS.Update 里）会被上层吞掉、连日志都不留。
             try
             {
-                Run(os, new EventExecutor(fullPath, true), where, fullPath);
+                Run(os, new EventExecutor(fullPath, true), where);
             }
             catch (Exception e)
             {
@@ -298,8 +297,7 @@ namespace KernelExtensions.Utilities
         /// <param name="os">当前 OS 实例</param>
         /// <param name="executor">已按来源构造好的解析器</param>
         /// <param name="label">日志定位用</param>
-        /// <param name="fallbackSource">解析失败时回退用的 XML 文本（文件路径或内联文本）</param>
-        private static void Run(OS os, EventExecutor executor, string label, string fallbackSource)
+        private static void Run(OS os, EventExecutor executor, string label)
         {
             try
             {
@@ -324,10 +322,9 @@ namespace KernelExtensions.Utilities
 
                 if (!executor.TryParse(out var ex))
                 {
-                    // 回退：我们自己注册的处理器没接住时，按 SerializableAction 逐个来
-                    if (ex != null)
-                        KELog.WarnT($"[ActionHelper] '{label}': primary parse reported: {ex.Message}");
-                    ParseFallback(os, fallbackSource, label);
+                    KELog.ErrorT(ex != null
+                        ? $"[ActionHelper] '{label}': action file failed: {ex.Message}"
+                        : $"[ActionHelper] '{label}': action file failed.");
                     return;
                 }
 
@@ -336,33 +333,6 @@ namespace KernelExtensions.Utilities
             catch (Exception e)
             {
                 KELog.ErrorT($"[ActionHelper] '{label}': {e.Message}");
-            }
-        }
-
-        /// <summary>
-        /// 回退解析：把每个顶层元素当 <see cref="SerializableAction"/> 直接触发。
-        /// <paramref name="xmlOrPath"/> 是文件路径时读文件，否则当作 XML 文本。
-        /// </summary>
-        private static void ParseFallback(OS os, string xmlOrPath, string label)
-        {
-            try
-            {
-                string text = xmlOrPath;
-                if (File.Exists(text)) text = File.ReadAllText(text);
-
-                using var sr = new StringReader(text);
-                using XmlReader reader = XmlReader.Create(sr);
-                reader.MoveToContent();
-                while (reader.Read())
-                {
-                    if (reader.NodeType != XmlNodeType.Element) continue;
-                    SerializableAction action = SerializableAction.Deserialize(reader);
-                    action?.Trigger(os);
-                }
-            }
-            catch (Exception e)
-            {
-                KELog.ErrorT($"[ActionHelper] '{label}' fallback parse failed: {e.Message}");
             }
         }
 
