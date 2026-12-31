@@ -143,6 +143,10 @@ The three former conflict surfaces, as they stand now:
 
 **MIT-0（MIT No Attribution）** —— 见 [LICENSE](LICENSE)。
 
+`SPDX-License-Identifier: MIT-0`
+
+第三方组件与完整许可证文本见 [NOTICE.md](NOTICE.md) 和 [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES/README.md)；BepInEx.Core / BepInEx.Hacknet 的对应源码 offer 见 [THIRD_PARTY_SOURCE_OFFER.md](THIRD_PARTY_SOURCE_OFFER.md)。
+
 这是**去掉了署名条款**的 MIT：你可以自由使用、修改、再分发本模组或其中的代码，
 **不需要注明出处**。
 
