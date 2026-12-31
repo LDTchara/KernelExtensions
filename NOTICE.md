@@ -109,8 +109,8 @@ because the reference API derives from FNA:
   See `THIRD_PARTY_SOURCE_OFFER.md` for the source offer. The binary is unmodified
   upstream output and is distributed under LGPL-2.1; keep this notice, the full LGPL
   text, and the corresponding source available.
-- The former `BepInEx.Core.xml` documentation file is not currently included; the
-  actual Core binary and its source are recorded above.
+- `libs/BepInEx.Core.xml` is included as the XML documentation file for the Core
+  binary (same upstream build).
 
 ### About the mock/reference assemblies
 
